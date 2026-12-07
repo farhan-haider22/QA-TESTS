@@ -1,9 +1,19 @@
 name: tests
+run-name: "${{ inputs.ticket || 'all tests' }} · launch ${{ inputs.launch_id || 'new' }}"
 
+# Started by the AI SDET backend (workflow_dispatch) after it commits a ticket's tests
+# and opens a TestOps launch; also runnable by hand from the Actions tab.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      ticket:
+        description: Ticket key; runs only tests/<ticket>. Empty runs everything.
+        required: false
+        default: ""
+      launch_id:
+        description: TestOps launch to upload into. Empty creates a new one.
+        required: false
+        default: ""
 
 jobs:
   playwright:
@@ -16,7 +26,10 @@ jobs:
       TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
       TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
       ALLURE_RESULTS: allure-results
-      ALLURE_LAUNCH_NAME: "CI run ${{ github.run_number }} (${{ github.sha }})"
+      ALLURE_LAUNCH_NAME: "CI run ${{ github.run_number }}"
+      # Inputs go through the environment, never inline in a shell script.
+      TICKET: ${{ inputs.ticket }}
+      LAUNCH_ID: ${{ inputs.launch_id }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,14 +39,21 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - uses: allure-framework/setup-allurectl@v1
-      # allurectl creates a TestOps launch and uploads results while the tests run.
       - name: Run tests and upload to Allure TestOps
         run: |
           set -o pipefail
-          allurectl watch -- npx playwright test 2>&1 | tee allurectl.log
+          launch_args=()
+          if [ -n "$LAUNCH_ID" ]; then launch_args=(--launch-id "$LAUNCH_ID"); fi
+          test_args=()
+          if [ -n "$TICKET" ]; then test_args=("tests/$TICKET"); fi
+          allurectl watch "${launch_args[@]}" -- npx playwright test --pass-with-no-tests "${test_args[@]}" 2>&1 | tee allurectl.log
+      - name: Close the launch
+        if: always() && env.LAUNCH_ID != ''
+        run: allurectl launch close "$LAUNCH_ID"
       - name: Report link
         if: always()
         run: |
-          link=$(grep -o 'https://[^ ]*/launch/[0-9]*' allurectl.log | tail -1 || true)
+          if [ -n "$LAUNCH_ID" ]; then link="$ALLURE_ENDPOINT/launch/$LAUNCH_ID"
+          else link=$(grep -o 'https://[^ ]*/launch/[0-9]*' allurectl.log | tail -1 || true); fi
           echo "You can find report here: ${link:-not created}"
           echo "Allure TestOps report: ${link:-not created}" >> "$GITHUB_STEP_SUMMARY"

@@ -1,7 +1,7 @@
 # QA-Tests
 
 Playwright tests written by Claude Code from AI SDET guidelines, one folder per ticket (`tests/<KEY>/`).
-GitHub Actions runs them on every push to `main`; results go to Allure TestOps.
+This is AI SDET's CI repo. The backend commits each ticket's tests here and starts the workflow for one ticket and one TestOps launch; results go to Allure TestOps. Clients never clone or push here: they get a starter folder from the `ai-sdet` MCP (`/mcp__ai-sdet__setup`).
 
 ## Test a ticket
 
