@@ -13,6 +13,8 @@ jobs:
       ALLURE_ENDPOINT: ${{ vars.ALLURE_ENDPOINT }}
       ALLURE_PROJECT_ID: ${{ vars.ALLURE_PROJECT_ID }}
       ALLURE_TOKEN: ${{ secrets.ALLURE_TOKEN }}
+      TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
+      TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
       ALLURE_RESULTS: allure-results
       ALLURE_LAUNCH_NAME: "CI run ${{ github.run_number }} (${{ github.sha }})"
     steps:
