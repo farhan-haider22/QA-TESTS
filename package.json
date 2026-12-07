@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "test": "playwright test",
-    "report": "playwright show-report"
+    "report": "playwright show-report",
+    "testops": "set -a && . ./.env && set +a && allurectl watch -- playwright test"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",

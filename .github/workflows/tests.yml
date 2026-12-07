@@ -14,6 +14,7 @@ jobs:
       ALLURE_PROJECT_ID: ${{ vars.ALLURE_PROJECT_ID }}
       ALLURE_TOKEN: ${{ secrets.ALLURE_TOKEN }}
       ALLURE_RESULTS: allure-results
+      ALLURE_LAUNCH_NAME: "CI run ${{ github.run_number }} (${{ github.sha }})"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,4 +25,13 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - uses: allure-framework/setup-allurectl@v1
       # allurectl creates a TestOps launch and uploads results while the tests run.
-      - run: allurectl watch -- npx playwright test
+      - name: Run tests and upload to Allure TestOps
+        run: |
+          set -o pipefail
+          allurectl watch -- npx playwright test 2>&1 | tee allurectl.log
+      - name: Report link
+        if: always()
+        run: |
+          link=$(grep -o 'https://[^ ]*/launch/[0-9]*' allurectl.log | tail -1 || true)
+          echo "You can find report here: ${link:-not created}"
+          echo "Allure TestOps report: ${link:-not created}" >> "$GITHUB_STEP_SUMMARY"
