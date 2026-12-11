@@ -16,7 +16,7 @@ on:
         default: ""
 
 jobs:
-  playwright:
+  pytest:
     runs-on: ubuntu-latest
     env:
       BASE_URL: ${{ vars.BASE_URL }}
@@ -32,21 +32,24 @@ jobs:
       LAUNCH_ID: ${{ inputs.launch_id }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-python@v5
         with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m playwright install --with-deps chromium
       - uses: allure-framework/setup-allurectl@v1
       - name: Run tests and upload to Allure TestOps
         run: |
           set -o pipefail
           launch_args=()
           if [ -n "$LAUNCH_ID" ]; then launch_args=(--launch-id "$LAUNCH_ID"); fi
-          test_args=()
-          if [ -n "$TICKET" ]; then test_args=("tests/$TICKET"); fi
-          allurectl watch "${launch_args[@]}" -- npx playwright test --pass-with-no-tests "${test_args[@]}" 2>&1 | tee allurectl.log
+          test_dir="tests"
+          if [ -n "$TICKET" ]; then test_dir="tests/$TICKET"; fi
+          # Evidence is set here, not in the tests, so a test cannot turn it off by editing its own file.
+          allurectl watch "${launch_args[@]}" -- python -m pytest "$test_dir" \
+            --alluredir "$ALLURE_RESULTS" \
+            --video on --tracing on --screenshot on 2>&1 | tee allurectl.log
       - name: Close the launch
         if: always() && env.LAUNCH_ID != ''
         run: allurectl launch close "$LAUNCH_ID"
