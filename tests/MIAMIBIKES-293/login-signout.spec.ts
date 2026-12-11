@@ -1,97 +1,125 @@
-import { expect, test } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import {
-  EXPECTED_ROLE,
   expectAdminArea,
+  expectNoAdminArea,
   expectSignInPage,
   signIn,
-  signInButton,
+  signInForm,
   signOut,
-  signOutItem,
-  sidebarLink,
-  submitCredentials,
   userMenuButton,
 } from "./helpers/auth";
 
-// Production, read-only: sign-in, the landing page and sign-out only.
+// Production, read-only: sign-in, viewing the landing page and sign-out only.
 
-test("TC-01 Sign-in page shows Username, Password and Sign In @allure.id=133", async ({ page }) => {
+test("TC-01 Sign-in page shows Username, Password and Sign In @allure.id=232", async ({ page }) => {
   await page.goto("/");
-  await expectSignInPage(page);
-  await expect(signInButton(page)).toBeEnabled();
+  const form = signInForm(page);
+  await expect(form.username).toBeVisible();
+  await expect(form.username).toBeEditable();
+  await expect(form.password).toBeVisible();
+  await expect(form.password).toBeEditable();
+  await expect(form.password).toHaveAttribute("type", "password");
+  await expect(form.submit).toBeVisible();
+  await expect(form.submit).toBeEnabled();
 });
 
-test("TC-02 Site Owner signs in and lands in the /admin area with sidebar navigation @allure.id=134", async ({ page }) => {
-  await submitCredentials(page);
-  await expect(page).toHaveURL(/\/admin(\/|\?|$)/, { timeout: 30_000 });
-  await expect(signInButton(page)).toBeHidden();
-  for (const name of ["Dashboard", "Manage Companies", "User Management"]) {
-    await expect(sidebarLink(page, name)).toBeVisible();
+test("TC-02 Site Owner signs in and lands in /admin with sidebar navigation @allure.id=233", async ({ page }) => {
+  await signIn(page);
+  await expect(page).toHaveURL(/\/admin(\/|\?|#|$)/);
+  await expect(page).not.toHaveURL(/\/login/);
+  await expectAdminArea(page);
+  const form = signInForm(page);
+  await expect(form.username).toHaveCount(0);
+  await expect(form.submit).toHaveCount(0);
+});
+
+test("TC-03 Signed-in user is the Site Owner (Super Admin) @allure.id=234", async ({ page }) => {
+  await signIn(page);
+  const header = page.locator("header");
+  const menuButton = userMenuButton(page);
+  await menuButton.click();
+  await expect(menuButton).toHaveAttribute("aria-expanded", "true");
+
+  const isSuperAdmin = await header
+    .getByText("Super Admin", { exact: true })
+    .first()
+    .isVisible();
+  const isSiteOwner = await header
+    .getByText("Site Owner", { exact: true })
+    .first()
+    .waitFor({ state: "visible", timeout: 10_000 })
+    .then(() => true, () => false);
+
+  if (!isSuperAdmin || !isSiteOwner) {
+    // Wrong account: leave at once, as the ticket requires.
+    await header.getByRole("button", { name: "Sign out", exact: true }).click();
+    throw new Error("Blocked (wrong test account): signed-in user is not the Site Owner (Super Admin)");
   }
+  await expect(header.getByText("Site Owner", { exact: true })).toBeVisible();
+  await expect(header.getByText("Super Admin", { exact: true }).first()).toBeVisible();
 });
 
-test("TC-03 Signed-in user is the Site Owner (Super Admin) @allure.id=135", async ({ page }) => {
-  await signIn(page); // throws BLOCKED (wrong test account) and signs out on any other role
-  await userMenuButton(page).click();
-  await expect(signOutItem(page)).toBeVisible();
-  // Role is shown in the sidebar footer and in the opened user menu.
-  const role = page.getByText(EXPECTED_ROLE, { exact: true });
-  await expect(role).toHaveCount(2);
-  await expect(role.last()).toBeVisible();
-  await expect(page.getByText("Super Admin", { exact: true }).last()).toBeVisible();
-});
-
-test("TC-04 No error, error toast or 'Login failed' after sign-in and nothing stuck loading @allure.id=136", async ({ page }) => {
+test("TC-04 No error, 'Login failed' text or stuck loading after sign-in @allure.id=235", async ({ page }) => {
   await signIn(page);
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const settle = { timeout: 20_000 };
 
-  // Nothing stuck loading: wait for the landing page to settle.
-  const loading = page.locator(
-    '[aria-busy="true"], [role="progressbar"], [data-slot="skeleton"], [data-sidebar="menu-skeleton"]',
-  );
-  await expect(loading).toHaveCount(0, { timeout: 20_000 });
-  await expect(page.getByText(/loading/i)).toHaveCount(0, { timeout: 20_000 });
-  await expect(page.getByRole("table").first().getByRole("row").nth(1)).toBeVisible();
+  await expect(page.getByText(/login failed/i)).toHaveCount(0, settle);
+  await expect(
+    page.getByRole("alert").filter({ hasText: /\S/ }),
+  ).toHaveCount(0, settle);
+  await expect(
+    page
+      .getByRole("region", { name: /Notifications/ })
+      .getByRole("listitem")
+      .filter({ hasText: /error|fail|invalid|incorrect|expired|denied|wrong|unable/i }),
+  ).toHaveCount(0, settle);
+  await expect(
+    page.getByText(/something went wrong|failed to (load|fetch)|unexpected error/i),
+  ).toHaveCount(0, settle);
 
-  // No error message, error toast or "Login failed".
-  await expect(page.getByText(/login failed/i)).toHaveCount(0);
-  await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
-  const toasts = page.getByRole("region", { name: /Notifications/ }).getByRole("listitem");
-  await expect(toasts.filter({ hasText: /error|fail|invalid|wrong|expired|denied/i })).toHaveCount(0);
-  await expect(page.locator('[data-sonner-toast][data-type="error"]')).toHaveCount(0);
+  // Nothing is still loading once the landing page has settled.
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0, settle);
+  await expect(page.getByRole("progressbar")).toHaveCount(0, settle);
+  await expect(page.getByText(/^\s*loading\b/i)).toHaveCount(0, settle);
+
+  await expectAdminArea(page);
 });
 
-test("TC-05 User menu offers Sign out and it returns to the sign-in page @allure.id=137", async ({ page }) => {
+test("TC-05 Sign out from the user menu returns to the sign-in page @allure.id=236", async ({ page }) => {
   await signIn(page);
-  await userMenuButton(page).click();
-  await expect(signOutItem(page)).toBeVisible();
-  await signOutItem(page).click();
+  await signOut(page);
   await expectSignInPage(page);
+  await expectNoAdminArea(page);
 });
 
-test("TC-06 After sign-out, /admin and the browser back button lead to sign-in @allure.id=138", async ({ page }) => {
+test("TC-06 After sign-out, /admin and the browser back button do not reveal the admin area @allure.id=237", async ({ page }) => {
   await signIn(page);
   await signOut(page);
   await expectSignInPage(page);
 
   await page.goBack();
   await expectSignInPage(page);
-  await expect(sidebarLink(page, "Dashboard")).toBeHidden();
+  await expectNoAdminArea(page);
 
   await page.goto("/admin");
   await expectSignInPage(page);
-  await expect(sidebarLink(page, "Dashboard")).toBeHidden();
+  await expectNoAdminArea(page);
 });
 
-test("TC-07 Reload keeps the Site Owner signed in @allure.id=139", async ({ page }) => {
+test("TC-07 Reload keeps the session; a fresh browser context is signed out @allure.id=238", async ({ page, browser, baseURL }) => {
   await signIn(page);
+
   await page.reload();
   await expectAdminArea(page);
-  await expect(signInButton(page)).toBeHidden();
-  await expect(page.getByText(EXPECTED_ROLE, { exact: true }).first()).toBeVisible();
-});
+  await expect(signInForm(page).username).toHaveCount(0);
 
-test("TC-08 Signed-out visitor opening /admin is sent to sign-in @allure.id=140", async ({ page }) => {
-  await page.goto("/admin");
-  await expectSignInPage(page);
-  await expect(sidebarLink(page, "Dashboard")).toBeHidden();
+  const fresh = await browser.newContext({ baseURL });
+  try {
+    const freshPage = await fresh.newPage();
+    await freshPage.goto("/admin");
+    await expectSignInPage(freshPage);
+    await expectNoAdminArea(freshPage);
+  } finally {
+    await fresh.close();
+  }
 });

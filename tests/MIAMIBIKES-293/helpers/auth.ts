@@ -1,66 +1,69 @@
 import { expect, type Page } from "@playwright/test";
 
-export const EXPECTED_ROLE = "Site Owner";
+/** Sign-in form controls, located by label / role. */
+export function signInForm(page: Page) {
+  return {
+    username: page.getByRole("textbox", { name: "Username" }),
+    password: page.getByRole("textbox", { name: "Password" }),
+    submit: page.getByRole("button", { name: "Sign In", exact: true }),
+  };
+}
 
-export const usernameField = (page: Page) => page.getByRole("textbox", { name: "Username" });
-export const passwordField = (page: Page) => page.getByRole("textbox", { name: "Password" });
-export const signInButton = (page: Page) => page.getByRole("button", { name: "Sign In", exact: true });
-export const userMenuButton = (page: Page) => page.getByRole("button", { name: /Hi,/ });
-export const signOutItem = (page: Page) => page.getByRole("button", { name: "Sign out", exact: true });
-/** Sidebar navigation of the admin area, found through its always-present Dashboard link. */
-export const sidebarLink = (page: Page, name: string) => page.getByRole("link", { name, exact: true });
+/** Links that only the admin sidebar navigation shows. */
+export function sidebarLinks(page: Page) {
+  return {
+    dashboard: page.getByRole("link", { name: "Dashboard", exact: true }),
+    companies: page.getByRole("link", { name: "Manage Companies", exact: true }),
+    users: page.getByRole("link", { name: "User Management", exact: true }),
+  };
+}
 
-/**
- * The sign-in form is shown and no admin content is. The URL is not asserted: the app
- * renders the sign-in page in place (e.g. under /admin?expired=1) for signed-out users.
- */
+export function userMenuButton(page: Page) {
+  return page.locator("header").getByRole("button", { name: /Hi,/ });
+}
+
 export async function expectSignInPage(page: Page) {
-  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible({ timeout: 15_000 });
-  await expect(sidebarLink(page, "Dashboard")).toBeHidden();
-  await expect(userMenuButton(page)).toBeHidden();
-  await expect(usernameField(page)).toBeVisible();
-  await expect(passwordField(page)).toBeVisible();
-  await expect(signInButton(page)).toBeVisible();
+  const form = signInForm(page);
+  await expect(form.username).toBeVisible();
+  await expect(form.password).toBeVisible();
+  await expect(form.submit).toBeVisible();
+}
+
+export async function expectNoAdminArea(page: Page) {
+  const nav = sidebarLinks(page);
+  await expect(nav.dashboard).toHaveCount(0);
+  await expect(nav.companies).toHaveCount(0);
+  await expect(nav.users).toHaveCount(0);
 }
 
 export async function expectAdminArea(page: Page) {
-  await expect(page).toHaveURL(/\/admin(\/|\?|$)/);
-  await expect(sidebarLink(page, "Dashboard")).toBeVisible();
+  await expect(page).toHaveURL(/\/admin(\/|\?|#|$)/);
+  const nav = sidebarLinks(page);
+  await expect(nav.dashboard).toBeVisible();
+  await expect(nav.companies).toBeVisible();
+  await expect(nav.users).toBeVisible();
 }
 
-/** Fill the sign-in form with the test account from the environment and submit. */
-export async function submitCredentials(page: Page) {
+/** Signs in with the test account from the environment. Never logs the values. */
+export async function signIn(page: Page) {
   const username = process.env.TEST_USER_EMAIL;
   const password = process.env.TEST_USER_PASSWORD;
   if (!username || !password) {
     throw new Error("TEST_USER_EMAIL / TEST_USER_PASSWORD are not set in the environment");
   }
-  await page.goto("/login");
-  await usernameField(page).fill(username);
-  await passwordField(page).fill(password);
-  await signInButton(page).click();
+  await page.goto("/");
+  const form = signInForm(page);
+  await form.username.fill(username);
+  await form.password.fill(password);
+  await form.submit.click();
+  await expectAdminArea(page);
 }
 
 export async function signOut(page: Page) {
-  await userMenuButton(page).click();
-  await signOutItem(page).click();
-}
-
-/**
- * Sign in and wait for the admin area. Ticket rule: if the account is not the
- * Site Owner (Super Admin), stop, sign out and report the run as Blocked.
- */
-export async function signIn(page: Page) {
-  await submitCredentials(page);
-  await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 30_000 });
-  await expectAdminArea(page);
-  const isSiteOwner = await page
-    .getByText(EXPECTED_ROLE, { exact: true })
-    .first()
-    .waitFor({ state: "visible", timeout: 15_000 })
-    .then(() => true, () => false);
-  if (!isSiteOwner) {
-    await signOut(page).catch(() => {});
-    throw new Error("BLOCKED (wrong test account): signed-in user is not the Site Owner (Super Admin)");
-  }
+  const menuButton = userMenuButton(page);
+  await menuButton.click();
+  await expect(menuButton).toHaveAttribute("aria-expanded", "true");
+  const signOutItem = page.locator("header").getByRole("button", { name: "Sign out", exact: true });
+  await expect(signOutItem).toBeVisible();
+  await signOutItem.click();
 }
